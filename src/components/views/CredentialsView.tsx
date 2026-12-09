@@ -78,20 +78,19 @@ export const CredentialsView: React.FC<CredentialsViewProps> = ({ onInspect }) =
             </div>
           </div>
 
-          {/* Right: LOKU Character Pose 03 + Contact Links */}
+          {/* Right: Free-Standing Transparent 3D Low-Poly Character + Contact Links */}
           <aside className="contact-column" aria-label="Contact channels">
-            <div className="contact-hero-box">
-              <div className="contact-char-wrap">
-                <img
-                  src={PROFILE.characters.connect}
-                  alt="Minimalist flat vector illustration of Muhammad Kholish"
-                  width="600"
-                  height="800"
-                  loading="lazy"
-                  decoding="async"
-                />
-              </div>
-              <div className="contact-copy">
+            <div className="contact-hero-free">
+              <img
+                src={PROFILE.characters.engineer}
+                alt="3D low-poly character of Muhammad Kholish holding an IoT controller"
+                width="520"
+                height="720"
+                loading="lazy"
+                decoding="async"
+                className="floating-lowpoly-engineer"
+              />
+              <div className="contact-copy-free">
                 <h3>Let&apos;s Collaborate</h3>
                 <p>
                   Open for industrial PLC/HMI automation engineering, ESP32/MQTT IoT prototypes, and hands-on technical workshops.

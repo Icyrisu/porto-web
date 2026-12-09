@@ -40,7 +40,7 @@ export const ProfileView: React.FC = () => {
         </div>
 
         <div className="profile-editorial-grid">
-          {/* Left: Cutout Photo Frame with Drafting Corner Ticks (Ref 1 & 2) */}
+          {/* Left: Clean Cutout Portrait + Free-Standing 3D Low-Poly Character */}
           <div className="profile-portrait-col">
             <div className="cutout-stage drafting-corners">
               <span className="cutout-badge">{PROFILE.brandTag}</span>
@@ -53,38 +53,15 @@ export const ProfileView: React.FC = () => {
                 decoding="async"
                 className="cutout-photo"
               />
-            </div>
-
-            <div className="character-strip" aria-label="Illustrated character poses">
-              <figure className="char-poster-card char-cobalt">
-                <img
-                  src={PROFILE.characters.profile}
-                  alt="Minimalist flat vector side-profile illustration of Muhammad Kholish"
-                  width="600"
-                  height="800"
-                  loading="lazy"
-                  decoding="async"
-                />
-                <figcaption>
-                  <span>POSE 01</span>
-                  <strong>AUTOMATION</strong>
-                </figcaption>
-              </figure>
-
-              <figure className="char-poster-card char-orange">
-                <img
-                  src={PROFILE.characters.engineer}
-                  alt="Minimalist flat vector illustration of Muhammad Kholish wearing glasses"
-                  width="600"
-                  height="800"
-                  loading="lazy"
-                  decoding="async"
-                />
-                <figcaption>
-                  <span>POSE 02</span>
-                  <strong>EMBEDDED IOT</strong>
-                </figcaption>
-              </figure>
+              <img
+                src={PROFILE.characters.wave}
+                alt="3D low-poly character of Muhammad Kholish waving"
+                width="520"
+                height="720"
+                loading="lazy"
+                decoding="async"
+                className="floating-lowpoly-wave"
+              />
             </div>
           </div>
 

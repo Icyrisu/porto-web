@@ -12,9 +12,19 @@ IMG_DIR = ROOT / "public" / "assets" / "image"
 CHAR_DIR = ROOT / "public" / "assets" / "characters"
 
 
-def remove_white_background(src_path: Path, dst_path: Path, threshold: int = 236) -> None:
+def remove_white_background(
+    src_path: Path,
+    dst_path: Path,
+    threshold: int = 236,
+    max_height: int | None = None,
+    trim_bottom: bool = False,
+) -> None:
     """Flood-fill remove studio white background from edges with soft alpha feathering."""
     img = Image.open(src_path).convert("RGBA")
+    if max_height and img.height > max_height:
+        ratio = max_height / img.height
+        img = img.resize((int(img.width * ratio), max_height), Image.Resampling.LANCZOS)
+
     w, h = img.size
     px = img.load()
 
@@ -22,9 +32,8 @@ def remove_white_background(src_path: Path, dst_path: Path, threshold: int = 236
     q: deque[tuple[int, int]] = deque()
 
     def is_near_white(r: int, g: int, b: int) -> bool:
-        return r >= threshold and g >= threshold and b >= threshold and max(r, g, b) - min(r, g, b) < 22
+        return r >= threshold and g >= threshold and b >= threshold and max(r, g, b) - min(r, g, b) < 24
 
-    # Seed from all 4 borders
     for x in range(w):
         for y in (0, h - 1):
             r, g, b, _ = px[x, y]
@@ -48,7 +57,6 @@ def remove_white_background(src_path: Path, dst_path: Path, threshold: int = 236
                     visited[ny][nx] = True
                     q.append((nx, ny))
 
-    # 1px soft edge feather against remaining near-white halo pixels adjacent to transparency
     for y in range(1, h - 1):
         for x in range(1, w - 1):
             r, g, b, a = px[x, y]
@@ -61,29 +69,16 @@ def remove_white_background(src_path: Path, dst_path: Path, threshold: int = 236
                     if px[nx, ny][3] == 0
                 )
                 if neighbors_transparent >= 2:
-                    px[x, y] = (r, g, b, 90)
+                    px[x, y] = (r, g, b, 85)
 
-    # Trim transparent margins cleanly on top/sides, keeping bottom flush
     bbox = img.getbbox()
     if bbox:
-        img = img.crop((bbox[0], bbox[1], bbox[2], h))
+        bottom = bbox[3] if trim_bottom else h
+        img = img.crop((bbox[0], bbox[1], bbox[2], bottom))
 
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(dst_path, "WEBP", quality=90, method=6)
-    print(f"Saved cutout: {dst_path} ({img.size[0]}x{img.size[1]})")
-
-
-def optimize_characters() -> None:
-    """Convert any PNG/JPG character illustrations in public/assets/characters to compact WebP."""
-    if not CHAR_DIR.exists():
-        return
-    for src in sorted(CHAR_DIR.glob("*.png")) + sorted(CHAR_DIR.glob("*.jpg")):
-        img = Image.open(src).convert("RGB")
-        img.thumbnail((720, 900), Image.Resampling.LANCZOS)
-        dst = src.with_suffix(".webp")
-        img.save(dst, "WEBP", quality=88, method=6)
-        src.unlink()
-        print(f"Optimized character: {dst} ({img.size[0]}x{img.size[1]})")
+    print(f"Saved transparent WebP: {dst_path} ({img.size[0]}x{img.size[1]})")
 
 
 if __name__ == "__main__":
@@ -91,4 +86,9 @@ if __name__ == "__main__":
     profile_dst = IMG_DIR / "profile-cutout.webp"
     if profile_src.exists():
         remove_white_background(profile_src, profile_dst)
-    optimize_characters()
+
+    if CHAR_DIR.exists():
+        for src in sorted(CHAR_DIR.glob("lowpoly-*.jpg")) + sorted(CHAR_DIR.glob("lowpoly-*.png")):
+            dst = src.with_suffix(".webp")
+            remove_white_background(src, dst, threshold=232, max_height=820, trim_bottom=True)
+            src.unlink()
