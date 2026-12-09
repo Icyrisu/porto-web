@@ -1,48 +1,26 @@
-# 3D Isometric Technical Line-Art Style Guide
+# 3D Isometric Automation Floor Guide (v2 Edgeless Fixed-View)
 
-This project adopts and modularizes the **Technical Line-Art Isometric** rendering pipeline originally built in `D:\10-Learning\20_REA_Dobot`. All current and future 3D models added to the portfolio must conform to this style so every diorama looks like a unified architectural/engineering illustration.
+## 1. Visual & Camera Specification
 
-## 1. Visual Signature
+- **Projection**: `THREE.OrthographicCamera` locked permanently at the **top-left ViewCube corner** (`[-0.86, -0.86, 0.70]` looking at `[0.04, 0.02, 0.14]`). `OrbitControls` is intentionally disabled so the diorama stays framed cleanly behind the foreground pixel `PORTFOLIO` typography.
+- **Edgeless Style**: Zero `EdgesGeometry` crease lines and zero outer silhouette post-processing passes. Surfaces rely on clean, high-clarity 3-step toon/lambert shading and soft studio directional lighting, keeping GPU cost minimal and frame rates locked at 60 FPS.
+- **Fast Freestyle Robot Motion**: The central 4-axis/6-axis desktop robot arm executes rapid, expressive multi-waypoint motion (`Pick -> Lift -> Fast Sweep -> Inspect -> Sort -> Return`) with snappy easing and a clickable Turbo/Freestyle trigger.
 
-1. **Projection**: `THREE.OrthographicCamera` positioned on a classic isometric diagonal (`Z-up` coordinate system, camera along `[+1, -1, +0.85]` looking at the diorama center) for true parallel lines without perspective distortion.
-2. **Surface Shading**: 3-step grayscale cel-shading using `THREE.MeshToonMaterial` with a 3x1 `NearestFilter` `DataTexture` gradient map (`rgb(214,222,232)`, `rgb(238,242,247)`, `rgb(255,255,255)`). No harsh plastic specular highlights.
-3. **Material Roles**:
-   - `white`: `#FFFFFF` (primary housings, robot covers, enclosures)
-   - `accent`: `#DBE2EA` (secondary mechanical plates, joints, trim)
-   - `dark`: `#B8C4D0` (structural bases, mounting brackets)
-   - `belt`: `#64748B` (cables, belts, rubber feet, screws)
-   - `cobalt`: `#4B6BFB` (interactive highlights, indicator caps, portfolio brand accent)
-4. **Inner Crease Lines**: `THREE.EdgesGeometry(geometry, 24)` rendered as `THREE.LineSegments` in slate ink (`#64748B`, opacity `0.34`), with `raycast = () => {}` so lines never block pointer clicks.
-5. **Uniform Outer Silhouette**: Screen-space 2-pass circular mask dilation shader (`createSilhouetteOverlay`) rendering a crisp, uniform `3.0px` to `3.5px` ink outline (`#0B1220`) around the outer perimeter of all foreground 3D meshes regardless of mesh complexity or zoom level.
-6. **Ground Plane**: Subtle dashed architectural floor grid (`createDashedFloorGrid`) plus ultra-soft contact shadow (`opacity: 0.06`).
+## 2. Connected Factory Diorama Elements
 
-## 2. Modular Model Registry Architecture
+All elements are built from lightweight procedural Three.js primitives (< 2,500 triangles total, zero `.glb` or WASM downloads):
+1. **High-Speed Robot Arm** (white/slate housings + cobalt accent wrist & LED bar)
+2. **Moving Belt Conveyor** (animated slats carrying Safety Orange & Cardboard boxes continuously across the floor)
+3. **Photoelectric Sensor Archway** (spans the conveyor and flashes cobalt/amber as each box breaks the beam)
+4. **Andon Signal Tower Light** (3-tier industrial stack light reacting to Run / Turbo / E-Stop states)
+5. **Stacked Pallet & Crate Zone** (wooden/grey pallet with stacked industrial boxes next to the robot)
+6. **PLC Electrical Cabinet + HMI Operator Pedestal** (linked to the cell by floor cable trunking)
+7. **Interactive 3-Button Control Box** (clickable directly in 3D to Spawn Box, toggle Turbo Speed, or latch E-Stop Pause)
 
-To make adding new 3D models (PLC rack, ESP32 sensor board, HMI panel, smart building module, etc.) effortless, all 3D models implement `IsometricModelModule` in `src/three/models/types.ts` and are registered in `src/three/models/registry.ts`:
+## 3. Interactivity Without Orbiting
 
-```ts
-export interface IsometricModelHandle {
-  group: THREE.Group;
-  interactables: THREE.Object3D[];
-  setHovered?: (object: THREE.Object3D | null) => void;
-  onPointerDown?: (object: THREE.Object3D) => void;
-  onPointerUp?: () => void;
-  setEdgesVisible: (visible: boolean) => void;
-  update: (dt: number, elapsed: number, motionPaused: boolean) => void;
-  dispose: () => void;
-}
-```
-
-### How to Add a New 3D Model Later
-1. Create a new module file in `src/three/models/<ModelName>Model.ts` (either procedural `THREE.BufferGeometry` or `GLTFLoader` + `DRACOLoader` for `.glb` files in `public/models/`).
-2. Apply `createTechnicalMaterial(role, gradientMap)` and `createEdgeOverlay(geo, edgeLineMat)` to every mesh so it automatically matches the cel-shading, crease lines, and outer silhouette pass.
-3. Register the module entry in `src/three/models/registry.ts` with its `id`, `label`, `category`, `tags`, and `cameraFrustum` framing.
-4. The `IsometricStage` viewport automatically exposes it in the model switcher UI and applies the silhouette shader pass around it.
-
-## 3. Initial Diorama (Phase 1)
-
-- **`dobot-workstation`**: Combines a **lightweight procedural DOBOT MG400** 4-axis desktop arm (clean low-poly Three.js primitives, zero heavy CAD mesh downloads or Draco WASM overhead) and the **Interactive 3-Button Industrial Control Box** (cobalt-blue momentary push buttons and latching mushroom E-Stop).
-- **Real Interactive Bindings**:
-  - **Button 1 (Start/Cycle)**: Triggers/cycles a smooth robot demonstration pose.
-  - **Button 2 (Edge Toggle)**: Toggles technical inner crease lines on/off so visitors can inspect the CAD line-art construction.
-  - **Mushroom Button (E-Stop / Pause)**: Latches down and pauses/resumes all 3D motion (synchronized with the accessible Pause UI button).
+Visitors interact directly via raycasting on the fixed isometric scene and via the bottom poster controls:
+- Click the **Robot Arm** -> immediate rapid freestyle sweep combo
+- Click the **Conveyor / Boxes** -> spawn an extra parcel onto the belt
+- Click the **Control Box** -> toggle Turbo speed or E-Stop pause
+- Respects `prefers-reduced-motion: reduce` (starts paused) and exposes a visible Pause/Resume button (R-39).
