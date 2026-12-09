@@ -29,9 +29,9 @@ export const PROFILE = {
   portraitCutout: '/assets/image/profile-cutout.webp',
   portraitFallback: '/assets/image/profile.webp',
   characters: {
-    profile: '/assets/characters/char-profile.webp',
-    engineer: '/assets/characters/char-engineer.webp',
-    connect: '/assets/characters/char-connect.webp',
+    profile: '/assets/characters/char-profile.webp?v=2',
+    engineer: '/assets/characters/char-engineer.webp?v=2',
+    connect: '/assets/characters/char-connect.webp?v=2',
   },
   email: 'kholish2511@gmail.com',
   linkedin: 'https://www.linkedin.com/in/muhammad-kholish/',
