@@ -291,10 +291,10 @@ button:disabled {
 
 .hero-starburst-top {
   position: absolute;
-  top: -18px;
-  left: 16px;
-  width: 44px;
-  height: 44px;
+  top: -16px;
+  right: -14px;
+  width: 42px;
+  height: 42px;
   color: var(--accent-cobalt-bright);
   z-index: 2;
   pointer-events: none;
@@ -302,10 +302,10 @@ button:disabled {
 
 .hero-starburst-bottom {
   position: absolute;
-  bottom: 58px;
-  left: -22px;
-  width: 78px;
-  height: 78px;
+  top: 26px;
+  left: -20px;
+  width: 58px;
+  height: 58px;
   color: var(--accent-cobalt-bright);
   z-index: 2;
   pointer-events: none;

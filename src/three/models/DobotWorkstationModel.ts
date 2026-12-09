@@ -71,9 +71,9 @@ export const DobotWorkstationModel: IsometricModelModule = {
   id: 'dobot-workstation',
   name: 'DOBOT MG400 & Control Box',
   subtitle: '4-Axis Desktop Industrial Arm + Interactive 3-Button Station',
-  cameraPosition: [0.68, -0.68, 0.52],
-  cameraTarget: [0.06, 0.04, 0.16],
-  orthoHalfHeight: 0.34,
+  cameraPosition: [0.78, -0.78, 0.62],
+  cameraTarget: [0.04, 0.02, 0.21],
+  orthoHalfHeight: 0.44,
 
   async load(
     gradientMap: THREE.DataTexture,
