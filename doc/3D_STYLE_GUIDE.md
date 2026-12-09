@@ -41,7 +41,7 @@ export interface IsometricModelHandle {
 
 ## 3. Initial Diorama (Phase 1)
 
-- **`dobot-workstation`**: Combines the **DOBOT MG400** 4-axis industrial robot arm (Draco GLB meshes with kinematic idle pose motion) and the **Interactive 3-Button Industrial Control Box** (cobalt-blue momentary push buttons and latching mushroom E-Stop).
+- **`dobot-workstation`**: Combines a **lightweight procedural DOBOT MG400** 4-axis desktop arm (clean low-poly Three.js primitives, zero heavy CAD mesh downloads or Draco WASM overhead) and the **Interactive 3-Button Industrial Control Box** (cobalt-blue momentary push buttons and latching mushroom E-Stop).
 - **Real Interactive Bindings**:
   - **Button 1 (Start/Cycle)**: Triggers/cycles a smooth robot demonstration pose.
   - **Button 2 (Edge Toggle)**: Toggles technical inner crease lines on/off so visitors can inspect the CAD line-art construction.

@@ -164,19 +164,11 @@ export function createSilhouetteOverlay(
         vec2 texel = 1.0 / uResolution;
         float maxSample = 0.0;
 
-        const int OUTER_TAPS = 16;
+        const int OUTER_TAPS = 12;
         for (int i = 0; i < OUTER_TAPS; i++) {
           float angle = float(i) * (6.28318530718 / float(OUTER_TAPS));
           vec2 dir = vec2(cos(angle), sin(angle));
           maxSample = max(maxSample, texture2D(uMask, vUv + dir * uRadiusPx * texel).r);
-        }
-
-        const int INNER_TAPS = 8;
-        float innerR = uRadiusPx * 0.52;
-        for (int i = 0; i < INNER_TAPS; i++) {
-          float angle = float(i) * (6.28318530718 / float(INNER_TAPS)) + 0.392699;
-          vec2 dir = vec2(cos(angle), sin(angle));
-          maxSample = max(maxSample, texture2D(uMask, vUv + dir * innerR * texel).r);
         }
 
         float alpha = smoothstep(0.18, 0.72, maxSample);

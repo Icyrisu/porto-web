@@ -38,4 +38,3 @@ A modern, interactive personal engineering portfolio for **Muhammad Kholish, S.T
 | `hcsr-thumb.webp`, `hcsr-full.webp` | `15_Portofolio_Web/portofolio-website/assets/image/` | `public/assets/image/` |
 | `revou.webp`, `nph.webp` | `15_Portofolio_Web/portofolio-website/assets/image/` | `public/assets/image/` |
 | `CV_Muhammad_Kholish.pdf` | `D:\00-MK\CV_Muhammad_Kholish.pdf` | `public/files/CV_Muhammad_Kholish.pdf` |
-| `1Draco.glb` - `5Draco.glb`, `draco/*` | `20_REA_Dobot/frontend/public/` | `public/models/mg400_glb/`, `public/draco/` |

@@ -88,7 +88,7 @@ export const IsometricStage: React.FC = () => {
       return;
     }
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const initW = Math.max(container.clientWidth, 300);
     const initH = Math.max(container.clientHeight, 300);
 
@@ -97,7 +97,7 @@ export const IsometricStage: React.FC = () => {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -148,7 +148,7 @@ export const IsometricStage: React.FC = () => {
     const keyLight = new THREE.DirectionalLight(0xffffff, 0.72);
     keyLight.position.set(1.4, -1.6, 2.2);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(512, 512);
     keyLight.shadow.camera.near = 0.2;
     keyLight.shadow.camera.far = 6;
     const s = 0.7;
@@ -359,7 +359,7 @@ export const IsometricStage: React.FC = () => {
           <div className="stage-overlay" role="status" aria-live="polite">
             <span className="stage-spinner" aria-hidden="true" />
             <p className="stage-overlay-title">Loading 3D isometric workstation</p>
-            <p className="stage-overlay-sub">Preparing Draco CAD meshes and technical outline shader...</p>
+            <p className="stage-overlay-sub">Preparing isometric geometry and technical outline shader...</p>
           </div>
         )}
 

@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import {
   createEdgeOverlay,
   createTechnicalMaterial,
@@ -10,70 +8,25 @@ import {
 import { ControlButtonId, createControlBoxModel } from './ControlBoxModel';
 import { IsometricModelHandle, IsometricModelModule, StageInteractionCallbacks } from './types';
 
-function centerObjectInPlace(obj: THREE.Object3D): THREE.Box3 {
-  const box = new THREE.Box3().setFromObject(obj);
-  const center = new THREE.Vector3();
-  box.getCenter(center);
-  obj.position.sub(center);
-  return box;
-}
-
-function stripBaseBrandingTriangles(geometry: THREE.BufferGeometry): void {
-  const posAttr = geometry.getAttribute('position');
-  const idxAttr = geometry.getIndex();
-  if (!posAttr || !idxAttr) return;
-
-  const kept: number[] = [];
-  for (let i = 0; i < idxAttr.count; i += 3) {
-    const a = idxAttr.getX(i);
-    const b = idxAttr.getX(i + 1);
-    const c = idxAttr.getX(i + 2);
-    const cx = (posAttr.getX(a) + posAttr.getX(b) + posAttr.getX(c)) / 3;
-    const cy = (posAttr.getY(a) + posAttr.getY(b) + posAttr.getY(c)) / 3;
-    const cz = (posAttr.getZ(a) + posAttr.getZ(b) + posAttr.getZ(c)) / 3;
-    if (cx <= 220.0 || (cy > -195.0 && cz < -79.8)) continue;
-    kept.push(a, b, c);
-  }
-  geometry.setIndex(kept);
-}
-
-function classifyRole(mat: THREE.MeshStandardMaterial, partIndex: number): TechnicalMaterialRole {
-  const name = (mat.name || '').toLowerCase();
-  const col = mat.color;
-  if (
-    (partIndex === 2 && name.includes('ux-plastic')) ||
-    name.includes('05:54:48:48') ||
-    (col && col.r < 0.22 && col.g < 0.22 && col.b < 0.22)
-  ) {
-    return 'dark';
-  }
-  if (
-    name.includes('aluminum rough #7') ||
-    name.includes('aluminum rough #5') ||
-    name.includes('aluminum rough #4')
-  ) {
-    return 'white';
-  }
-  if (col && col.r < 0.78 && col.g < 0.78 && col.b < 0.78) {
-    return 'accent';
-  }
-  return 'white';
-}
-
 const DEMO_POSES: Array<{ name: string; j1: number; j2: number; j3: number; j4: number }> = [
-  { name: 'Pick & Place Ready', j1: 18, j2: 12, j3: 24, j4: 0 },
-  { name: 'Inspection Sweep', j1: -26, j2: 24, j3: 10, j4: 35 },
-  { name: 'Palletizing Reach', j1: 36, j2: 32, j3: 4, j4: -25 },
-  { name: 'Home Calibration', j1: 0, j2: 5, j3: 18, j4: 0 },
+  { name: 'Pick & Place Ready', j1: 16, j2: 10, j3: 14, j4: 0 },
+  { name: 'Inspection Sweep', j1: -28, j2: 20, j3: 6, j4: 40 },
+  { name: 'Palletizing Reach', j1: 34, j2: 28, j3: -4, j4: -30 },
+  { name: 'Home Calibration', j1: 0, j2: 4, j3: 10, j4: 0 },
 ];
 
+/**
+ * Lightweight procedural DOBOT MG400 + Interactive 3-Button Control Box.
+ * Uses clean low-poly primitives (< 1,500 triangles total) with 3-step toon
+ * shading and crisp CAD edge overlays for instant load and 60fps performance.
+ */
 export const DobotWorkstationModel: IsometricModelModule = {
   id: 'dobot-workstation',
   name: 'DOBOT MG400 & Control Box',
   subtitle: '4-Axis Desktop Industrial Arm + Interactive 3-Button Station',
-  cameraPosition: [0.78, -0.78, 0.62],
-  cameraTarget: [0.04, 0.02, 0.21],
-  orthoHalfHeight: 0.44,
+  cameraPosition: [0.76, -0.76, 0.58],
+  cameraTarget: [0.05, 0.03, 0.2],
+  orthoHalfHeight: 0.41,
 
   async load(
     gradientMap: THREE.DataTexture,
@@ -104,6 +57,22 @@ export const DobotWorkstationModel: IsometricModelModule = {
       cobalt: track(createTechnicalMaterial('cobalt', gradientMap)),
     };
 
+    const makePart = (
+      geo: THREE.BufferGeometry,
+      role: TechnicalMaterialRole,
+      edgeThreshold = 24
+    ): THREE.Mesh => {
+      track(geo);
+      const mesh = new THREE.Mesh(geo, roleMaterials[role]);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      const edges = createEdgeOverlay(geo, edgeLineMat, edgeThreshold);
+      track(edges.geometry);
+      mesh.add(edges);
+      edgeOverlays.push(edges);
+      return mesh;
+    };
+
     let poseIndex = 0;
     let targetPose = { ...DEMO_POSES[0] };
     const currentPose = { ...DEMO_POSES[0] };
@@ -126,139 +95,135 @@ export const DobotWorkstationModel: IsometricModelModule = {
     });
     rootGroup.add(controlBox.group);
 
-    // Load 5-part Draco GLB DOBOT MG400
-    const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath('/draco/');
-    const gltfLoader = new GLTFLoader();
-    gltfLoader.setDRACOLoader(dracoLoader);
-
-    const loadPart = (idx: number): Promise<THREE.Group> =>
-      new Promise((resolve, reject) => {
-        gltfLoader.load(
-          `/models/mg400_glb/${idx}Draco.glb`,
-          (gltf) => resolve(gltf.scene),
-          undefined,
-          (err) => reject(err)
-        );
-      });
-
-    const [j1Mesh, j2Mesh, j3Mesh, j4Mesh, j5Mesh] = await Promise.all([
-      loadPart(1),
-      loadPart(2),
-      loadPart(3),
-      loadPart(4),
-      loadPart(5),
-    ]);
-    dracoLoader.dispose();
-
-    const applyTechnicalToPart = (part: THREE.Object3D, partIndex: number) => {
-      part.traverse((child) => {
-        if (!(child instanceof THREE.Mesh)) return;
-        const srcMat = child.material as THREE.MeshStandardMaterial | undefined;
-        if (srcMat) {
-          const name = (srcMat.name || '').toLowerCase();
-          const col = srcMat.color;
-          const isLedRing =
-            partIndex === 1 &&
-            (name.includes('09:0:255:255') || (col && col.b > 0.8 && col.g > 0.5 && col.r < 0.25));
-          const isBlueBranding = !isLedRing && col && col.b > 0.45 && col.r < 0.25;
-
-          if (partIndex === 1 && isBlueBranding) {
-            stripBaseBrandingTriangles(child.geometry);
-          }
-
-          const role: TechnicalMaterialRole = isLedRing
-            ? 'cobalt'
-            : classifyRole(srcMat, partIndex);
-          srcMat.dispose();
-          child.material = roleMaterials[role];
-        } else {
-          child.material = roleMaterials.white;
-        }
-        child.castShadow = true;
-        child.receiveShadow = true;
-        track(child.geometry);
-
-        const edges = createEdgeOverlay(child.geometry, edgeLineMat, 26);
-        track(edges.geometry);
-        child.add(edges);
-        edgeOverlays.push(edges);
-      });
-    };
-
-    applyTechnicalToPart(j1Mesh, 1);
-    applyTechnicalToPart(j2Mesh, 2);
-    applyTechnicalToPart(j3Mesh, 3);
-    applyTechnicalToPart(j4Mesh, 4);
-    applyTechnicalToPart(j5Mesh, 5);
-
-    const baseBox = centerObjectInPlace(j1Mesh);
-    const baseHalfHeightM = (baseBox.max.y - baseBox.min.y) * 0.5 * 0.001;
-
+    // -------------------------------------------------------------------------
+    // Lightweight Procedural DOBOT MG400 (Z-up meters)
+    // -------------------------------------------------------------------------
     const robotRoot = new THREE.Group();
-    robotRoot.scale.set(0.001, 0.001, 0.001);
-    robotRoot.rotation.order = 'ZYX';
-    robotRoot.rotation.set(Math.PI / 2, 0, Math.PI * 0.88);
-    robotRoot.position.set(-0.08, -0.02, baseHalfHeightM);
-
-    const axisHelp1 = new THREE.Object3D();
-    axisHelp1.add(j1Mesh);
-    robotRoot.add(axisHelp1);
-
-    const axisHelp2 = new THREE.Object3D();
-    j2Mesh.position.set(-139.05, -56.5, 209.1);
-    axisHelp1.add(axisHelp2);
-    axisHelp2.add(j2Mesh);
-
-    const axisHelp3 = new THREE.Object3D();
-    axisHelp3.position.set(-43.64, 171.5, 0);
-    axisHelp3.rotation.z = (-45 * Math.PI) / 180;
-    axisHelp2.add(axisHelp3);
-
-    const j3Holder = new THREE.Group();
-    j3Holder.position.set(-95.41, -228.0, 209.1);
-    j3Holder.add(j3Mesh);
-    axisHelp3.add(j3Holder);
-
-    const elbowCoupler = new THREE.Object3D();
-    elbowCoupler.position.set(-123.74, 123.74, 0);
-    elbowCoupler.rotation.z = (45 * Math.PI) / 180;
-    axisHelp3.add(elbowCoupler);
-
-    const axisHelp4 = new THREE.Object3D();
-    axisHelp4.rotation.z = (-45 * Math.PI) / 180;
-    elbowCoupler.add(axisHelp4);
-
-    const j4Holder = new THREE.Group();
-    j4Holder.position.set(28.33, -351.74, 209.1);
-    j4Holder.add(j4Mesh);
-    axisHelp4.add(j4Holder);
-
-    const axisHelp6 = new THREE.Object3D();
-    axisHelp6.position.set(-123.74, -123.74, 0);
-    axisHelp6.rotation.z = (45 * Math.PI) / 180;
-    axisHelp4.add(axisHelp6);
-
-    const j5Holder = new THREE.Group();
-    j5Holder.position.set(152.07, -228.0, 209.1);
-    j5Holder.add(j5Mesh);
-    axisHelp6.add(j5Holder);
-
+    robotRoot.position.set(-0.09, -0.02, 0);
+    robotRoot.rotation.z = -0.32;
     rootGroup.add(robotRoot);
 
-    const applyJoints = (j1Deg: number, j2Deg: number, j3Deg: number) => {
-      const j1Rad = THREE.MathUtils.degToRad(j1Deg);
-      const j2Rad = THREE.MathUtils.degToRad(j2Deg);
-      const j3Rad = THREE.MathUtils.degToRad(j3Deg);
+    // 1. Base Unit (plinth + main housing + cobalt status strip)
+    const basePlinth = makePart(new THREE.BoxGeometry(0.186, 0.186, 0.014), 'dark');
+    basePlinth.position.set(0, 0, 0.007);
+    robotRoot.add(basePlinth);
 
-      axisHelp2.rotation.y = j1Rad;
-      axisHelp3.rotation.z = (-45 * Math.PI) / 180 + j2Rad;
-      elbowCoupler.rotation.z = (45 * Math.PI) / 180 - j2Rad;
-      axisHelp4.rotation.z = (-45 * Math.PI) / 180 - j3Rad;
-      axisHelp6.rotation.z = (45 * Math.PI) / 180 + j3Rad;
+    const baseBody = makePart(new THREE.BoxGeometry(0.19, 0.19, 0.088), 'white');
+    baseBody.position.set(0, 0, 0.014 + 0.044);
+    robotRoot.add(baseBody);
+
+    const baseTopCap = makePart(new THREE.BoxGeometry(0.178, 0.178, 0.01), 'accent');
+    baseTopCap.position.set(0, 0, 0.107);
+    robotRoot.add(baseTopCap);
+
+    // Front cobalt LED indicator bar
+    const ledBar = makePart(new THREE.BoxGeometry(0.006, 0.11, 0.007), 'cobalt');
+    ledBar.position.set(0.094, 0, 0.094);
+    robotRoot.add(ledBar);
+
+    // 2. J1 Rotating Turret
+    const j1Pivot = new THREE.Group();
+    j1Pivot.position.set(0, 0, 0.112);
+    robotRoot.add(j1Pivot);
+
+    const turretDrumGeo = new THREE.CylinderGeometry(0.062, 0.066, 0.042, 20);
+    turretDrumGeo.rotateX(Math.PI / 2);
+    const turretDrum = makePart(turretDrumGeo, 'accent');
+    turretDrum.position.set(0, 0, 0.021);
+    j1Pivot.add(turretDrum);
+
+    const turretBody = makePart(new THREE.BoxGeometry(0.105, 0.092, 0.072), 'white');
+    turretBody.position.set(-0.008, 0, 0.062);
+    j1Pivot.add(turretBody);
+
+    // Shoulder joint side caps
+    const shoulderCapGeo = new THREE.CylinderGeometry(0.028, 0.028, 0.104, 16);
+    const shoulderCap = makePart(shoulderCapGeo, 'dark');
+    shoulderCap.position.set(0.014, 0, 0.084);
+    j1Pivot.add(shoulderCap);
+
+    // 3. J2 Upper Arm (parallel 4-bar silhouette)
+    const j2Pivot = new THREE.Group();
+    j2Pivot.position.set(0.014, 0, 0.084);
+    j1Pivot.add(j2Pivot);
+
+    const upperArmRear = makePart(new THREE.BoxGeometry(0.042, 0.056, 0.175), 'white');
+    upperArmRear.position.set(-0.014, 0, 0.0875);
+    j2Pivot.add(upperArmRear);
+
+    const upperArmFrontBar = makePart(new THREE.BoxGeometry(0.018, 0.028, 0.175), 'dark');
+    upperArmFrontBar.position.set(0.022, 0, 0.0875);
+    j2Pivot.add(upperArmFrontBar);
+
+    // 4. Horizontal Elbow Coupler (stays level in world space)
+    const elbowCoupler = new THREE.Group();
+    elbowCoupler.position.set(0, 0, 0.175);
+    j2Pivot.add(elbowCoupler);
+
+    const elbowBlock = makePart(new THREE.BoxGeometry(0.068, 0.064, 0.044), 'accent');
+    elbowBlock.position.set(0.005, 0, 0.004);
+    elbowCoupler.add(elbowBlock);
+
+    const elbowPinGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.076, 16);
+    const elbowPin = makePart(elbowPinGeo, 'dark');
+    elbowPin.position.set(0, 0, 0);
+    elbowCoupler.add(elbowPin);
+
+    // 5. J3 Forearm
+    const j3Pivot = new THREE.Group();
+    j3Pivot.position.set(0.01, 0, 0.012);
+    elbowCoupler.add(j3Pivot);
+
+    const forearmBody = makePart(new THREE.BoxGeometry(0.175, 0.052, 0.042), 'white');
+    forearmBody.position.set(0.0875, 0, 0.01);
+    j3Pivot.add(forearmBody);
+
+    const forearmLowerRod = makePart(new THREE.BoxGeometry(0.175, 0.022, 0.016), 'dark');
+    forearmLowerRod.position.set(0.0875, 0, -0.018);
+    j3Pivot.add(forearmLowerRod);
+
+    // 6. Wrist Carrier (stays vertical in world space) + R-Axis Flange
+    const wristPivot = new THREE.Group();
+    wristPivot.position.set(0.175, 0, 0);
+    j3Pivot.add(wristPivot);
+
+    const wristHousing = makePart(new THREE.BoxGeometry(0.056, 0.048, 0.068), 'white');
+    wristHousing.position.set(0.018, 0, -0.006);
+    wristPivot.add(wristHousing);
+
+    const wristCap = makePart(new THREE.BoxGeometry(0.058, 0.05, 0.012), 'accent');
+    wristCap.position.set(0.018, 0, 0.032);
+    wristPivot.add(wristCap);
+
+    const j4Pivot = new THREE.Group();
+    j4Pivot.position.set(0.026, 0, -0.04);
+    wristPivot.add(j4Pivot);
+
+    const flangeGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.042, 14);
+    flangeGeo.rotateX(Math.PI / 2);
+    const flangeShaft = makePart(flangeGeo, 'belt');
+    flangeShaft.position.set(0, 0, -0.018);
+    j4Pivot.add(flangeShaft);
+
+    const toolHead = makePart(new THREE.BoxGeometry(0.028, 0.028, 0.016), 'cobalt');
+    toolHead.position.set(0, 0, -0.042);
+    j4Pivot.add(toolHead);
+
+    const applyJoints = (j1Deg: number, j2Deg: number, j3Deg: number, j4Deg: number) => {
+      const j1Rad = THREE.MathUtils.degToRad(j1Deg);
+      const j2Rad = THREE.MathUtils.degToRad(j2Deg) - 0.34;
+      const j3Rad = THREE.MathUtils.degToRad(j3Deg);
+      const j4Rad = THREE.MathUtils.degToRad(j4Deg);
+
+      j1Pivot.rotation.z = j1Rad;
+      j2Pivot.rotation.y = j2Rad;
+      elbowCoupler.rotation.y = -j2Rad;
+      j3Pivot.rotation.y = j3Rad;
+      wristPivot.rotation.y = -j3Rad;
+      j4Pivot.rotation.z = j4Rad;
     };
 
-    applyJoints(currentPose.j1, currentPose.j2, currentPose.j3);
+    applyJoints(currentPose.j1, currentPose.j2, currentPose.j3, currentPose.j4);
 
     return {
       group: rootGroup,
@@ -296,7 +261,8 @@ export const DobotWorkstationModel: IsometricModelModule = {
           currentPose.j1 += (targetPose.j1 + gentleSway - currentPose.j1) * lerpRate;
           currentPose.j2 += (targetPose.j2 - currentPose.j2) * lerpRate;
           currentPose.j3 += (targetPose.j3 - currentPose.j3) * lerpRate;
-          applyJoints(currentPose.j1, currentPose.j2, currentPose.j3);
+          currentPose.j4 += (targetPose.j4 - currentPose.j4) * lerpRate;
+          applyJoints(currentPose.j1, currentPose.j2, currentPose.j3, currentPose.j4);
         }
       },
       dispose: () => {
