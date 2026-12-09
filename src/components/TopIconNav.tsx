@@ -53,7 +53,9 @@ export const TopIconNav: React.FC<TopIconNavProps> = ({ activeView, onSelectView
                     onClick={() => onSelectView(id)}
                   >
                     <Icon size={18} aria-hidden={true} />
-                    {isActive && <span className="icon-tab-label">{label}</span>}
+                    <span className="icon-tab-label" aria-hidden={!isActive}>
+                      {label}
+                    </span>
                   </button>
                 </li>
               );

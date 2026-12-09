@@ -58,11 +58,13 @@ export const App: React.FC = () => {
       <TopIconNav activeView={activeView} onSelectView={selectView} />
 
       <main id="main-viewport" className="app-main" role="tabpanel">
-        {activeView === 'home' && <HomePosterView onNavigate={selectView} />}
-        {activeView === 'profile' && <ProfileView />}
-        {activeView === 'timeline' && <TimelineView />}
-        {activeView === 'projects' && <ProjectsView onInspect={openModal} />}
-        {activeView === 'credentials' && <CredentialsView onInspect={openModal} />}
+        <div key={activeView} className="view-transition-stage">
+          {activeView === 'home' && <HomePosterView />}
+          {activeView === 'profile' && <ProfileView />}
+          {activeView === 'timeline' && <TimelineView />}
+          {activeView === 'projects' && <ProjectsView onInspect={openModal} />}
+          {activeView === 'credentials' && <CredentialsView onInspect={openModal} />}
+        </div>
       </main>
 
       <DetailModal item={modalItem} onClose={closeModal} />

@@ -1,23 +1,17 @@
 import * as THREE from 'three';
 
 export interface FactoryCallbacks {
-  onStatus: (message: string) => void;
-  onBoxCountChange: (count: number) => void;
-  onTurboChange: (turbo: boolean) => void;
-  onPauseChange: (paused: boolean) => void;
+  onStatus?: (message: string) => void;
+  onBoxCountChange?: (count: number) => void;
 }
 
 export interface AutomationFloorHandle {
-  spawnBox: () => void;
-  triggerRobotFreestyle: () => void;
-  setTurbo: (turbo: boolean) => void;
-  setPaused: (paused: boolean) => void;
   dispose: () => void;
 }
 
 interface ConveyorBox {
   mesh: THREE.Mesh;
-  progress: number; // 0..1 along belt
+  progress: number;
   counted: boolean;
   laneOffset: number;
 }
@@ -31,20 +25,20 @@ interface RobotWaypoint {
 }
 
 const FREESTYLE_SEQUENCE: RobotWaypoint[] = [
-  { j1: -55, j2: 26, j3: 22, j4: 45, hold: 0.22 },
-  { j1: -10, j2: -8, j3: 8, j4: -35, hold: 0.16 },
-  { j1: 42, j2: 30, j3: 18, j4: 90, hold: 0.24 },
-  { j1: 68, j2: 6, j3: -12, j4: -60, hold: 0.18 },
-  { j1: 18, j2: 28, j3: 26, j4: 120, hold: 0.2 },
-  { j1: -34, j2: -4, j3: -8, j4: -15, hold: 0.16 },
-  { j1: -72, j2: 22, j3: 16, j4: 75, hold: 0.22 },
-  { j1: 8, j2: 14, j3: 4, j4: 0, hold: 0.16 },
+  { j1: -58, j2: 26, j3: 22, j4: 50, hold: 0.18 },
+  { j1: -8, j2: -10, j3: 6, j4: -40, hold: 0.14 },
+  { j1: 45, j2: 32, j3: 18, j4: 95, hold: 0.18 },
+  { j1: 72, j2: 6, j3: -14, j4: -65, hold: 0.14 },
+  { j1: 16, j2: 28, j3: 26, j4: 130, hold: 0.16 },
+  { j1: -36, j2: -6, j3: -8, j4: -20, hold: 0.14 },
+  { j1: -76, j2: 22, j3: 16, j4: 80, hold: 0.18 },
+  { j1: 8, j2: 14, j3: 4, j4: 0, hold: 0.14 },
 ];
 
 function createSoftToonGradient(): THREE.DataTexture {
   const data = new Uint8Array([
-    198, 206, 218, 255,
-    228, 234, 242, 255,
+    206, 214, 226, 255,
+    234, 240, 246, 255,
     255, 255, 255, 255,
   ]);
   const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
@@ -56,19 +50,144 @@ function createSoftToonGradient(): THREE.DataTexture {
 }
 
 /**
- * Mounts a lightweight, edgeless, fixed top-left isometric 3D industrial automation
- * factory floor behind the foreground pixel PORTFOLIO poster.
- *
- * - Camera is locked at the top-left ViewCube corner (no orbit/rotation).
- * - Zero edge/outline passes for clean modern studio rendering and 60fps performance.
- * - Includes fast freestyle robot arm, moving belt conveyor with travelling boxes,
- *   sensor archway, stacked pallets, PLC cabinet, HMI stand, Andon tower light,
- *   and interactive 3-button control station.
+ * Lightweight 12-tap screen-space circular dilation silhouette shader.
+ * Draws a uniform dark ink outline around every separated 3D station.
+ */
+function createOuterSilhouettePass(
+  cssWidth: number,
+  cssHeight: number,
+  pixelRatio: number,
+  outlineHex = 0x0b1220,
+  widthCssPx = 2.6
+) {
+  const bufW = Math.max(1, Math.round(cssWidth * pixelRatio));
+  const bufH = Math.max(1, Math.round(cssHeight * pixelRatio));
+
+  const maskTarget = new THREE.WebGLRenderTarget(bufW, bufH, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    format: THREE.RGBAFormat,
+    depthBuffer: true,
+    stencilBuffer: false,
+  });
+
+  const maskMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    side: THREE.DoubleSide,
+  });
+
+  const quadMaterial = new THREE.ShaderMaterial({
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      uMask: { value: maskTarget.texture },
+      uResolution: { value: new THREE.Vector2(bufW, bufH) },
+      uRadiusPx: { value: widthCssPx * pixelRatio },
+      uColor: { value: new THREE.Color(outlineHex) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMask;
+      uniform vec2 uResolution;
+      uniform float uRadiusPx;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+
+      void main() {
+        float center = texture2D(uMask, vUv).r;
+        if (center > 0.5) discard;
+
+        vec2 texel = 1.0 / uResolution;
+        float maxSample = 0.0;
+
+        const int TAPS = 12;
+        for (int i = 0; i < TAPS; i++) {
+          float angle = float(i) * (6.28318530718 / float(TAPS));
+          vec2 dir = vec2(cos(angle), sin(angle));
+          maxSample = max(maxSample, texture2D(uMask, vUv + dir * uRadiusPx * texel).r);
+        }
+
+        float alpha = smoothstep(0.18, 0.72, maxSample);
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
+
+  const quadGeo = new THREE.PlaneGeometry(2, 2);
+  const quadMesh = new THREE.Mesh(quadGeo, quadMaterial);
+  const outlineScene = new THREE.Scene();
+  outlineScene.add(quadMesh);
+  const outlineCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const prevClearColor = new THREE.Color();
+
+  return {
+    render: (
+      renderer: THREE.WebGLRenderer,
+      scene: THREE.Scene,
+      camera: THREE.Camera,
+      prepareMask: () => void,
+      restoreMask: () => void
+    ) => {
+      const prevAutoClear = renderer.autoClear;
+      const prevClearAlpha = renderer.getClearAlpha();
+      renderer.getClearColor(prevClearColor);
+      const prevBackground = scene.background;
+      const prevOverride = scene.overrideMaterial;
+
+      prepareMask();
+      scene.background = null;
+      scene.overrideMaterial = maskMaterial;
+      renderer.setRenderTarget(maskTarget);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear(true, true, false);
+      renderer.render(scene, camera);
+
+      scene.background = prevBackground;
+      scene.overrideMaterial = prevOverride;
+      restoreMask();
+
+      renderer.setRenderTarget(null);
+      renderer.autoClear = false;
+      renderer.render(outlineScene, outlineCamera);
+      renderer.autoClear = prevAutoClear;
+      renderer.setClearColor(prevClearColor, prevClearAlpha);
+    },
+    setSize: (w: number, h: number, dpr: number) => {
+      const nextW = Math.max(1, Math.round(w * dpr));
+      const nextH = Math.max(1, Math.round(h * dpr));
+      maskTarget.setSize(nextW, nextH);
+      quadMaterial.uniforms.uResolution.value.set(nextW, nextH);
+      quadMaterial.uniforms.uRadiusPx.value = widthCssPx * dpr;
+    },
+    dispose: () => {
+      maskTarget.dispose();
+      maskMaterial.dispose();
+      quadGeo.dispose();
+      quadMaterial.dispose();
+    },
+  };
+}
+
+/**
+ * Mounts separated, auto-moving isometric 3D automation stations behind the
+ * foreground pixel PORTFOLIO headline:
+ * - Fixed top-left isometric cube corner camera (no OrbitControls rotation)
+ * - Separated standalone stations (no giant unified floor slab)
+ * - Uniform outer ink silhouette outline around each 3D station
+ * - Fast freestyle robot arm + moving conveyor boxes + sensor gate + pallets + PLC/HMI + control box
  */
 export function mountAutomationFloor(
   container: HTMLElement,
   initialPaused: boolean,
-  callbacks: FactoryCallbacks
+  callbacks: FactoryCallbacks = {}
 ): AutomationFloorHandle {
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -100,7 +219,7 @@ export function mountAutomationFloor(
   const scene = new THREE.Scene();
 
   // Fixed Top-Left Isometric Cube Corner Orthographic Camera (no OrbitControls)
-  const ORTHO_HALF_H = 0.92;
+  const ORTHO_HALF_H = 1.05;
   const aspect = initW / initH;
   const camera = new THREE.OrthographicCamera(
     -ORTHO_HALF_H * aspect,
@@ -108,25 +227,23 @@ export function mountAutomationFloor(
     ORTHO_HALF_H,
     -ORTHO_HALF_H,
     0.1,
-    25
+    30
   );
   camera.up.set(0, 0, 1);
-  // Top-left-front corner of the cube looking down diagonally onto the automation cell
-  camera.position.set(-2.3, -2.3, 1.95);
-  camera.lookAt(0.05, 0.08, 0.14);
+  camera.position.set(-2.6, -2.6, 2.15);
+  camera.lookAt(0.0, 0.02, 0.14);
 
-  // Clean studio lighting for crisp edgeless isometric depth
   const hemi = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.18);
   hemi.position.set(0, 0, 4);
   scene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(0xffffff, 0.95);
-  keyLight.position.set(-1.6, -2.4, 3.6);
+  const keyLight = new THREE.DirectionalLight(0xffffff, 0.92);
+  keyLight.position.set(-1.8, -2.5, 3.8);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(512, 512);
   keyLight.shadow.camera.near = 0.5;
-  keyLight.shadow.camera.far = 10;
-  const s = 1.65;
+  keyLight.shadow.camera.far = 12;
+  const s = 2.1;
   keyLight.shadow.camera.left = -s;
   keyLight.shadow.camera.right = s;
   keyLight.shadow.camera.top = s;
@@ -159,31 +276,18 @@ export function mountAutomationFloor(
   const beltMat = mat(0x1e293b);
   const greenLampMat = mat(0x16a34a);
   const amberLampMat = mat(0xf59e0b);
-  const redLampMat = mat(0xdc2626);
   const dimLampMat = mat(0x475569);
 
-  // Soft shadow floor + subtle raised factory tile platform
+  // Soft shadow-catching ground plane (hidden during outer silhouette mask pass)
   const shadowFloor = new THREE.Mesh(
-    track(new THREE.PlaneGeometry(5, 5)),
+    track(new THREE.PlaneGeometry(7, 7)),
     track(new THREE.ShadowMaterial({ opacity: 0.1 }))
   );
   shadowFloor.receiveShadow = true;
   shadowFloor.position.z = -0.002;
   scene.add(shadowFloor);
 
-  const cellBase = new THREE.Mesh(track(new THREE.BoxGeometry(2.35, 1.75, 0.036)), lightGreyMat);
-  cellBase.position.set(0.05, 0.05, -0.018);
-  cellBase.receiveShadow = true;
-  scene.add(cellBase);
-
-  // Floor cable trunking lines connecting PLC -> Robot -> Conveyor
-  const trunk1 = new THREE.Mesh(track(new THREE.BoxGeometry(0.95, 0.045, 0.014)), darkSlateMat);
-  trunk1.position.set(-0.22, 0.34, 0.007);
-  scene.add(trunk1);
-
-  const trunk2 = new THREE.Mesh(track(new THREE.BoxGeometry(0.045, 0.65, 0.014)), darkSlateMat);
-  trunk2.position.set(-0.68, 0.04, 0.007);
-  scene.add(trunk2);
+  const silhouette = createOuterSilhouettePass(initW, initH, dpr, 0x0b1220, 2.5);
 
   const interactables: THREE.Object3D[] = [];
   const tagInteract = (obj: THREE.Object3D, action: string) => {
@@ -212,104 +316,42 @@ export function mountAutomationFloor(
   };
 
   // =========================================================================
-  // 1. BELT CONVEYOR LINE (running along X from -1.05 to +1.15 at Y = -0.24)
+  // STATION 1: PLC ELECTRICAL CABINET + ANDON STACK LIGHT (Top-Left)
   // =========================================================================
-  const conveyorGroup = new THREE.Group();
-  conveyorGroup.position.set(0.05, -0.24, 0);
-  scene.add(conveyorGroup);
+  const plcGroup = new THREE.Group();
+  plcGroup.position.set(-1.12, 0.56, 0);
+  scene.add(plcGroup);
 
-  const beltLength = 2.15;
-  const beltWidth = 0.3;
-  const beltTopZ = 0.16;
+  addBox(plcGroup, 0.28, 0.22, 0.52, whiteMat, 0, 0, 0.26);
+  addBox(plcGroup, 0.3, 0.24, 0.03, darkSlateMat, 0, 0, 0.015);
+  addBox(plcGroup, 0.29, 0.23, 0.025, lightGreyMat, 0, 0, 0.53);
+  addBox(plcGroup, 0.14, 0.016, 0.1, inkMat, 0, -0.112, 0.38);
+  addBox(plcGroup, 0.115, 0.018, 0.078, brightCobaltMat, 0, -0.114, 0.38);
+  addBox(plcGroup, 0.03, 0.018, 0.03, orangeMat, 0.08, -0.112, 0.27);
 
-  // Support legs
-  for (const lx of [-0.9, -0.3, 0.3, 0.9]) {
-    addBox(conveyorGroup, 0.04, 0.04, beltTopZ - 0.02, darkSlateMat, lx, -0.12, (beltTopZ - 0.02) / 2);
-    addBox(conveyorGroup, 0.04, 0.04, beltTopZ - 0.02, darkSlateMat, lx, 0.12, (beltTopZ - 0.02) / 2);
-  }
-  // Conveyor bed & side rails
-  addBox(conveyorGroup, beltLength, beltWidth, 0.045, midSlateMat, 0, 0, beltTopZ - 0.022);
-  addBox(conveyorGroup, beltLength + 0.02, 0.022, 0.068, whiteMat, 0, -beltWidth / 2 - 0.01, beltTopZ - 0.006);
-  addBox(conveyorGroup, beltLength + 0.02, 0.022, 0.068, whiteMat, 0, beltWidth / 2 + 0.01, beltTopZ - 0.006);
-  // Belt surface
-  addBox(conveyorGroup, beltLength - 0.02, beltWidth - 0.02, 0.01, beltMat, 0, 0, beltTopZ + 0.004);
+  const poleGeo = track(new THREE.CylinderGeometry(0.01, 0.01, 0.18, 10));
+  poleGeo.rotateX(Math.PI / 2);
+  const pole = new THREE.Mesh(poleGeo, darkSlateMat);
+  pole.position.set(0.08, 0.04, 0.62);
+  plcGroup.add(pole);
 
-  // Moving slats along belt
-  const slatCount = 16;
-  const slats: THREE.Mesh[] = [];
-  const slatGeo = track(new THREE.BoxGeometry(0.018, beltWidth - 0.04, 0.005));
-  for (let i = 0; i < slatCount; i++) {
-    const slat = new THREE.Mesh(slatGeo, darkSlateMat);
-    slat.position.set(-beltLength / 2 + (i / slatCount) * beltLength, 0, beltTopZ + 0.011);
-    conveyorGroup.add(slat);
-    slats.push(slat);
-  }
-
-  // Side drive motor on conveyor
-  const motorGeo = track(new THREE.CylinderGeometry(0.048, 0.048, 0.11, 14));
-  const motor = new THREE.Mesh(motorGeo, cobaltMat);
-  motor.position.set(-0.76, -0.22, beltTopZ - 0.01);
-  motor.castShadow = true;
-  conveyorGroup.add(motor);
-
-  tagInteract(conveyorGroup, 'spawn');
+  const lampGeo = track(new THREE.CylinderGeometry(0.024, 0.024, 0.035, 12));
+  lampGeo.rotateX(Math.PI / 2);
+  const lampGreen = new THREE.Mesh(lampGeo, greenLampMat);
+  lampGreen.position.set(0.08, 0.04, 0.72);
+  const lampAmber = new THREE.Mesh(lampGeo, dimLampMat);
+  lampAmber.position.set(0.08, 0.04, 0.758);
+  plcGroup.add(lampGreen, lampAmber);
 
   // =========================================================================
-  // 2. PHOTOELECTRIC SENSOR ARCHWAY (straddles conveyor at X = +0.26)
-  // =========================================================================
-  const sensorGroup = new THREE.Group();
-  sensorGroup.position.set(0.28, -0.24, 0);
-  scene.add(sensorGroup);
-
-  addBox(sensorGroup, 0.055, 0.055, 0.38, darkSlateMat, 0, -0.2, 0.19);
-  addBox(sensorGroup, 0.055, 0.055, 0.38, darkSlateMat, 0, 0.2, 0.19);
-  addBox(sensorGroup, 0.075, 0.46, 0.055, whiteMat, 0, 0, 0.38);
-  const sensorBeacon = addBox(sensorGroup, 0.05, 0.14, 0.026, dimLampMat, 0, 0, 0.42);
-
-  // =========================================================================
-  // 3. TRAVELLING CONVEYOR BOXES (Safety Orange, Cardboard, Cobalt, White)
-  // =========================================================================
-  const boxPalette = [orangeMat, cardboardMat, brightCobaltMat, whiteMat];
-  const conveyorBoxes: ConveyorBox[] = [];
-  let boxCounter = 0;
-
-  const createParcel = (initialProgress: number) => {
-    const matChoice = boxPalette[Math.floor(Math.random() * boxPalette.length)];
-    const w = 0.11 + Math.random() * 0.05;
-    const d = 0.1 + Math.random() * 0.05;
-    const h = 0.08 + Math.random() * 0.055;
-    const mesh = new THREE.Mesh(track(new THREE.BoxGeometry(w, d, h)), matChoice);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    const laneOffset = (Math.random() - 0.5) * 0.06;
-    mesh.position.set(
-      -beltLength / 2 + initialProgress * beltLength,
-      laneOffset,
-      beltTopZ + 0.012 + h / 2
-    );
-    mesh.userData.factoryAction = 'spawn';
-    conveyorGroup.add(mesh);
-    interactables.push(mesh);
-    conveyorBoxes.push({
-      mesh,
-      progress: initialProgress,
-      counted: initialProgress > 0.62,
-      laneOffset,
-    });
-  };
-
-  [0.08, 0.28, 0.5, 0.72, 0.9].forEach((p) => createParcel(p));
-
-  // =========================================================================
-  // 4. HIGH-SPEED FREESTYLE ROBOT ARM (center of automation floor)
+  // STATION 2: HIGH-SPEED FREESTYLE ROBOT ARM (Center-Left)
   // =========================================================================
   const robotRoot = new THREE.Group();
-  robotRoot.position.set(-0.18, 0.28, 0);
+  robotRoot.position.set(-0.36, 0.44, 0);
   robotRoot.rotation.z = -0.35;
   scene.add(robotRoot);
 
-  // Pedestal riser + Base
-  addBox(robotRoot, 0.26, 0.26, 0.08, darkSlateMat, 0, 0, 0.04);
+  addBox(robotRoot, 0.28, 0.28, 0.08, darkSlateMat, 0, 0, 0.04);
   addBox(robotRoot, 0.22, 0.22, 0.11, whiteMat, 0, 0, 0.135);
   addBox(robotRoot, 0.2, 0.2, 0.015, lightGreyMat, 0, 0, 0.195);
   addBox(robotRoot, 0.01, 0.13, 0.012, brightCobaltMat, 0.11, 0, 0.175);
@@ -377,7 +419,86 @@ export function mountAutomationFloor(
   tagInteract(robotRoot, 'freestyle');
 
   // =========================================================================
-  // 5. STACKED PALLETS & INDUSTRIAL BOXES (Left & Right Staging Zones)
+  // STATION 3: BELT CONVEYOR + MOVING BOXES + SENSOR GATE (Center-Right)
+  // =========================================================================
+  const conveyorGroup = new THREE.Group();
+  conveyorGroup.position.set(0.22, -0.34, 0);
+  scene.add(conveyorGroup);
+
+  const beltLength = 2.2;
+  const beltWidth = 0.3;
+  const beltTopZ = 0.16;
+
+  for (const lx of [-0.92, -0.3, 0.3, 0.92]) {
+    addBox(conveyorGroup, 0.04, 0.04, beltTopZ - 0.02, darkSlateMat, lx, -0.12, (beltTopZ - 0.02) / 2);
+    addBox(conveyorGroup, 0.04, 0.04, beltTopZ - 0.02, darkSlateMat, lx, 0.12, (beltTopZ - 0.02) / 2);
+  }
+  addBox(conveyorGroup, beltLength, beltWidth, 0.045, midSlateMat, 0, 0, beltTopZ - 0.022);
+  addBox(conveyorGroup, beltLength + 0.02, 0.022, 0.068, whiteMat, 0, -beltWidth / 2 - 0.01, beltTopZ - 0.006);
+  addBox(conveyorGroup, beltLength + 0.02, 0.022, 0.068, whiteMat, 0, beltWidth / 2 + 0.01, beltTopZ - 0.006);
+  addBox(conveyorGroup, beltLength - 0.02, beltWidth - 0.02, 0.01, beltMat, 0, 0, beltTopZ + 0.004);
+
+  const slatCount = 16;
+  const slats: THREE.Mesh[] = [];
+  const slatGeo = track(new THREE.BoxGeometry(0.018, beltWidth - 0.04, 0.005));
+  for (let i = 0; i < slatCount; i++) {
+    const slat = new THREE.Mesh(slatGeo, darkSlateMat);
+    slat.position.set(-beltLength / 2 + (i / slatCount) * beltLength, 0, beltTopZ + 0.011);
+    conveyorGroup.add(slat);
+    slats.push(slat);
+  }
+
+  const motorGeo = track(new THREE.CylinderGeometry(0.048, 0.048, 0.11, 14));
+  const motor = new THREE.Mesh(motorGeo, cobaltMat);
+  motor.position.set(-0.78, -0.22, beltTopZ - 0.01);
+  motor.castShadow = true;
+  conveyorGroup.add(motor);
+
+  tagInteract(conveyorGroup, 'spawn');
+
+  // Photoelectric Sensor Archway straddling conveyor
+  const sensorGroup = new THREE.Group();
+  sensorGroup.position.set(0.46, -0.34, 0);
+  scene.add(sensorGroup);
+
+  addBox(sensorGroup, 0.055, 0.055, 0.38, darkSlateMat, 0, -0.2, 0.19);
+  addBox(sensorGroup, 0.055, 0.055, 0.38, darkSlateMat, 0, 0.2, 0.19);
+  addBox(sensorGroup, 0.075, 0.46, 0.055, whiteMat, 0, 0, 0.38);
+  const sensorBeacon = addBox(sensorGroup, 0.05, 0.14, 0.026, dimLampMat, 0, 0, 0.42);
+
+  const boxPalette = [orangeMat, cardboardMat, brightCobaltMat, whiteMat];
+  const conveyorBoxes: ConveyorBox[] = [];
+  let boxCounter = 0;
+
+  const createParcel = (initialProgress: number) => {
+    const matChoice = boxPalette[Math.floor(Math.random() * boxPalette.length)];
+    const w = 0.11 + Math.random() * 0.05;
+    const d = 0.1 + Math.random() * 0.05;
+    const h = 0.08 + Math.random() * 0.055;
+    const mesh = new THREE.Mesh(track(new THREE.BoxGeometry(w, d, h)), matChoice);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const laneOffset = (Math.random() - 0.5) * 0.06;
+    mesh.position.set(
+      -beltLength / 2 + initialProgress * beltLength,
+      laneOffset,
+      beltTopZ + 0.012 + h / 2
+    );
+    mesh.userData.factoryAction = 'spawn';
+    conveyorGroup.add(mesh);
+    interactables.push(mesh);
+    conveyorBoxes.push({
+      mesh,
+      progress: initialProgress,
+      counted: initialProgress > 0.62,
+      laneOffset,
+    });
+  };
+
+  [0.08, 0.28, 0.5, 0.72, 0.9].forEach((p) => createParcel(p));
+
+  // =========================================================================
+  // STATION 4: STACKED PALLETS & BOXES (Separated Staging Zones)
   // =========================================================================
   const buildPalletStack = (x: number, y: number, rotZ: number) => {
     const pGroup = new THREE.Group();
@@ -385,13 +506,11 @@ export function mountAutomationFloor(
     pGroup.rotation.z = rotZ;
     scene.add(pGroup);
 
-    // Slatted wooden pallet
     addBox(pGroup, 0.38, 0.34, 0.022, woodPalletMat, 0, 0, 0.038);
     for (const py of [-0.13, 0, 0.13]) {
       addBox(pGroup, 0.38, 0.045, 0.032, woodPalletMat, 0, py, 0.016);
     }
 
-    // Stacked crates
     addBox(pGroup, 0.16, 0.15, 0.14, cardboardMat, -0.085, -0.07, 0.12);
     addBox(pGroup, 0.16, 0.14, 0.12, orangeMat, 0.085, -0.07, 0.11);
     addBox(pGroup, 0.17, 0.15, 0.16, whiteMat, -0.075, 0.085, 0.13);
@@ -400,45 +519,14 @@ export function mountAutomationFloor(
     return pGroup;
   };
 
-  buildPalletStack(0.54, 0.36, 0.12);
-  buildPalletStack(-0.78, -0.66, -0.08);
+  buildPalletStack(0.42, 0.56, 0.14);
+  buildPalletStack(-0.96, -0.78, -0.1);
 
   // =========================================================================
-  // 6. PLC ELECTRICAL CABINET + HMI PEDESTAL + ANDON STACK LIGHT
+  // STATION 5: OPERATOR HMI PEDESTAL (Top-Right)
   // =========================================================================
-  const plcGroup = new THREE.Group();
-  plcGroup.position.set(-0.78, 0.44, 0);
-  scene.add(plcGroup);
-
-  addBox(plcGroup, 0.28, 0.22, 0.52, whiteMat, 0, 0, 0.26);
-  addBox(plcGroup, 0.3, 0.24, 0.03, darkSlateMat, 0, 0, 0.015);
-  addBox(plcGroup, 0.29, 0.23, 0.025, lightGreyMat, 0, 0, 0.53);
-  // Front HMI screen embedded on cabinet
-  addBox(plcGroup, 0.14, 0.016, 0.1, inkMat, 0, -0.112, 0.38);
-  addBox(plcGroup, 0.115, 0.018, 0.078, brightCobaltMat, 0, -0.114, 0.38);
-  // Selector switch & status indicator
-  addBox(plcGroup, 0.03, 0.018, 0.03, orangeMat, 0.08, -0.112, 0.27);
-
-  // Andon Signal Tower Light on top of PLC Cabinet
-  const poleGeo = track(new THREE.CylinderGeometry(0.01, 0.01, 0.18, 10));
-  poleGeo.rotateX(Math.PI / 2);
-  const pole = new THREE.Mesh(poleGeo, darkSlateMat);
-  pole.position.set(0.08, 0.04, 0.62);
-  plcGroup.add(pole);
-
-  const lampGeo = track(new THREE.CylinderGeometry(0.024, 0.024, 0.035, 12));
-  lampGeo.rotateX(Math.PI / 2);
-  const lampGreen = new THREE.Mesh(lampGeo, greenLampMat);
-  lampGreen.position.set(0.08, 0.04, 0.72);
-  const lampAmber = new THREE.Mesh(lampGeo, dimLampMat);
-  lampAmber.position.set(0.08, 0.04, 0.758);
-  const lampRed = new THREE.Mesh(lampGeo, dimLampMat);
-  lampRed.position.set(0.08, 0.04, 0.796);
-  plcGroup.add(lampGreen, lampAmber, lampRed);
-
-  // Operator HMI Pedestal Stand
   const hmiStand = new THREE.Group();
-  hmiStand.position.set(0.95, 0.22, 0);
+  hmiStand.position.set(1.12, 0.34, 0);
   scene.add(hmiStand);
   addBox(hmiStand, 0.16, 0.16, 0.02, darkSlateMat, 0, 0, 0.01);
   addBox(hmiStand, 0.035, 0.035, 0.36, midSlateMat, 0, 0, 0.19);
@@ -450,10 +538,10 @@ export function mountAutomationFloor(
   hmiDisplay.rotation.z = -0.5;
 
   // =========================================================================
-  // 7. INTERACTIVE 3-BUTTON CONTROL STATION (Front-right staging corner)
+  // STATION 6: INTERACTIVE 3-BUTTON CONTROL STATION (Bottom-Right)
   // =========================================================================
   const ctrlBox = new THREE.Group();
-  ctrlBox.position.set(0.52, -0.68, 0);
+  ctrlBox.position.set(0.86, -0.84, 0);
   ctrlBox.rotation.z = 0.22;
   scene.add(ctrlBox);
 
@@ -475,31 +563,23 @@ export function mountAutomationFloor(
 
   const btnStop = new THREE.Mesh(
     track(new THREE.CylinderGeometry(0.028, 0.022, 0.03, 16)).rotateX(Math.PI / 2),
-    redLampMat
+    mat(0xdc2626)
   );
   btnStop.position.set(0.068, 0, 0.104);
-  btnStop.userData.factoryAction = 'pause';
+  btnStop.userData.factoryAction = 'freestyle';
   ctrlBox.add(btnStop);
 
   interactables.push(btnSpawn, btnTurbo, btnStop);
 
   // =========================================================================
-  // ANIMATION & INTERACTION STATE
+  // AUTO-RUNNING ANIMATION & CLICK INTERACTION
   // =========================================================================
-  let paused = initialPaused;
   let turbo = false;
   let wpIdx = 0;
   let holdTimer = 0;
   let sensorFlashTimer = 0;
 
   const cur = { j1: 0, j2: 12, j3: 10, j4: 0 };
-
-  const syncLamps = () => {
-    lampGreen.material = !paused && !turbo ? greenLampMat : dimLampMat;
-    lampAmber.material = !paused && turbo ? amberLampMat : dimLampMat;
-    lampRed.material = paused ? redLampMat : dimLampMat;
-  };
-  syncLamps();
 
   const applyJoints = () => {
     const j1Rad = THREE.MathUtils.degToRad(cur.j1);
@@ -525,35 +605,14 @@ export function mountAutomationFloor(
       }
     }
     createParcel(0.02);
-    callbacks.onStatus('Parcel spawned onto conveyor belt');
+    callbacks.onStatus?.('Parcel spawned');
   };
 
-  const triggerRobotFreestyle = () => {
-    if (paused) {
-      paused = false;
-      callbacks.onPauseChange(false);
-      syncLamps();
-    }
+  const triggerFreestyle = () => {
     wpIdx = (wpIdx + 2) % FREESTYLE_SEQUENCE.length;
     holdTimer = 0;
-    callbacks.onStatus('Robot freestyle sequence triggered');
   };
 
-  const setTurbo = (nextTurbo: boolean) => {
-    turbo = nextTurbo;
-    callbacks.onTurboChange(turbo);
-    syncLamps();
-    callbacks.onStatus(turbo ? 'Turbo speed: 1.8x active' : 'Normal factory speed');
-  };
-
-  const setPaused = (nextPaused: boolean) => {
-    paused = nextPaused;
-    callbacks.onPauseChange(paused);
-    syncLamps();
-    callbacks.onStatus(paused ? 'E-Stop active: automation paused' : 'Automation running');
-  };
-
-  // Pointer click interaction (zero camera rotation!)
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
 
@@ -577,9 +636,12 @@ export function mountAutomationFloor(
     if (e.button !== 0) return;
     const action = getHitAction(e);
     if (action === 'spawn') spawnBox();
-    else if (action === 'freestyle') triggerRobotFreestyle();
-    else if (action === 'turbo') setTurbo(!turbo);
-    else if (action === 'pause') setPaused(!paused);
+    else if (action === 'freestyle') triggerFreestyle();
+    else if (action === 'turbo') {
+      turbo = !turbo;
+      lampAmber.material = turbo ? amberLampMat : dimLampMat;
+      lampGreen.material = turbo ? dimLampMat : greenLampMat;
+    }
   };
 
   renderer.domElement.addEventListener('pointermove', onPointerMove);
@@ -597,6 +659,7 @@ export function mountAutomationFloor(
     camera.bottom = -ORTHO_HALF_H;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
+    silhouette.setSize(w, h, dpr);
   });
   resizeObserver.observe(container);
 
@@ -608,12 +671,11 @@ export function mountAutomationFloor(
     rafId = requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05);
 
-    if (!paused) {
-      const speedMult = turbo ? 1.85 : 1.0;
+    if (!initialPaused) {
+      const speedMult = turbo ? 1.8 : 1.0;
 
-      // 1. Fast Freestyle Robot Kinematics
       const target = FREESTYLE_SEQUENCE[wpIdx];
-      const lerpFactor = Math.min(1, dt * 8.5 * speedMult);
+      const lerpFactor = Math.min(1, dt * 9.0 * speedMult);
       cur.j1 += (target.j1 - cur.j1) * lerpFactor;
       cur.j2 += (target.j2 - cur.j2) * lerpFactor;
       cur.j3 += (target.j3 - cur.j3) * lerpFactor;
@@ -632,15 +694,13 @@ export function mountAutomationFloor(
         }
       }
 
-      // 2. Conveyor Belt Slats
-      const beltSpeed = 0.22 * speedMult;
+      const beltSpeed = 0.24 * speedMult;
       slatPhase = (slatPhase + dt * beltSpeed * slatCount) % 1;
       for (let i = 0; i < slatCount; i++) {
         const t = ((i + slatPhase) / slatCount) % 1;
         slats[i].position.x = -beltLength / 2 + t * beltLength;
       }
 
-      // 3. Travelling Conveyor Boxes + Sensor Gate Trigger
       for (const item of conveyorBoxes) {
         item.progress += dt * beltSpeed;
         if (item.progress >= 1) {
@@ -652,7 +712,7 @@ export function mountAutomationFloor(
           item.counted = true;
           boxCounter += 1;
           sensorFlashTimer = 0.22;
-          callbacks.onBoxCountChange(boxCounter);
+          callbacks.onBoxCountChange?.(boxCounter);
         }
       }
 
@@ -663,19 +723,29 @@ export function mountAutomationFloor(
     }
 
     renderer.render(scene, camera);
+
+    // Uniform outer ink outline around every separated 3D station
+    silhouette.render(
+      renderer,
+      scene,
+      camera,
+      () => {
+        shadowFloor.visible = false;
+      },
+      () => {
+        shadowFloor.visible = true;
+      }
+    );
   };
   animate();
 
   return {
-    spawnBox,
-    triggerRobotFreestyle,
-    setTurbo,
-    setPaused,
     dispose: () => {
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      silhouette.dispose();
       disposables.forEach((d) => d.dispose());
       renderer.dispose();
     },
